@@ -180,10 +180,18 @@ sync_one() {
   fi
 
   # 2. make sure the Gitee repository exists
-  local code
-  code=$(curl -sS --max-time 20 -H "Authorization: token $GT_TOKEN" -o "$TMP_DIR/get.json" -w '%{http_code}' \
-    "$GITEE_API/repos/$TARGET_OWNER/$name") || code=000
+  local code="" i
+  for i in 1 2 3; do
+    code=$(curl -sS --max-time 20 -H "Authorization: token $GT_TOKEN" -o "$TMP_DIR/get.json" -w '%{http_code}' \
+      "$GITEE_API/repos/$TARGET_OWNER/$name" 2>/dev/null || echo 000)
+    [ "$code" = "200" ] || [ "$code" = "404" ] && break
+    sleep 3
+  done
   if [ "$code" != "200" ]; then
+    if [ "$code" != "404" ]; then
+      log "FAIL get target $name (HTTP $code)"
+      return 1
+    fi
     if [ "$DRY_RUN" = 1 ]; then log "[dry-run] create target $name ($vis)"; return 0; fi
     local priv="false"
     [ "$vis" = "private" ] && priv="true"
@@ -191,11 +199,20 @@ sync_one() {
     r=$(curl -sS --max-time 30 -o "$TMP_DIR/create.json" -w '%{http_code}' -X POST "$GITEE_API/user/repos" \
       -H "Content-Type: application/json" \
       -d "{\"access_token\":\"$GT_TOKEN\",\"name\":\"$name\",\"private\":$priv,\"auto_init\":false}") || r=000
-    if [ "$r" != "201" ]; then
+    if [ "$r" = "201" ]; then
+      log "create target $name ($vis)"
+    elif [ "$r" = "400" ] || [ "$r" = "422" ]; then
+      # Already exists (e.g. a concurrent run or a transient GET failure); verify by reading it back.
+      if [ -n "$(gitee_visibility "$name")" ]; then
+        log "target $name already exists; continue"
+      else
+        log "FAIL create target $name (HTTP $r) $(head -c 160 "$TMP_DIR/create.json" | tr '\n' ' ')"
+        return 1
+      fi
+    else
       log "FAIL create target $name (HTTP $r) $(head -c 160 "$TMP_DIR/create.json" | tr '\n' ' ')"
       return 1
     fi
-    log "create target $name ($vis)"
     sleep 2
   fi
 
