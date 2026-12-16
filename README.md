@@ -1,7 +1,11 @@
 # git-mirror
 
 [![lint](https://github.com/Y2ggg/git-mirror/actions/workflows/lint.yml/badge.svg)](https://github.com/Y2ggg/git-mirror/actions/workflows/lint.yml)
+[![Website](https://img.shields.io/badge/website-y2ggg.github.io%2Fgit--mirror-22d3ee)](https://y2ggg.github.io/git-mirror/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-818cf8)](LICENSE)
 
+> **官网 / Landing page**: <https://y2ggg.github.io/git-mirror/>
+>
 > 一个自托管的小型 Git 镜像守护：以 **GitHub** 为唯一写入端，定时把名下仓库镜像到 **Gitee**，并在服务器上保留一份**本地裸仓**作为第三副本。
 >
 > A self-hosted, pull-based Git mirror daemon: **GitHub** stays the single write target, a small server periodically mirrors every repository to **Gitee** and keeps a local bare copy.

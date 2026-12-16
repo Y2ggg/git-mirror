@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-mirror — GitHub → Gitee 镜像守护</title>
+<meta name="description" content="自托管的 Git 镜像守护：以 GitHub 为唯一写入端，定时镜像到 Gitee，并在服务器保留本地裸仓副本。零依赖，systemd 定时调度。">
+<meta name="theme-color" content="#0b1220">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+
+<meta property="og:type" content="website">
+<meta property="og:title" content="git-mirror — GitHub → Gitee 镜像守护">
+<meta property="og:description" content="以 GitHub 为唯一写入端，每小时自动把仓库镜像到 Gitee，并保留本地裸仓副本。">
+<meta property="og:url" content="https://y2ggg.github.io/git-mirror/">
+<meta property="og:image" content="https://y2ggg.github.io/git-mirror/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="git-mirror — GitHub → Gitee 镜像守护">
+<meta name="twitter:description" content="以 GitHub 为唯一写入端，每小时自动把仓库镜像到 Gitee，并保留本地裸仓副本。">
+<meta name="twitter:image" content="https://y2ggg.github.io/git-mirror/og-image.png">
+
+<style>
+  :root {
+    --bg: #0b1220;
+    --bg-soft: #0f172a;
+    --card: #101a2e;
+    --card-hover: #13203a;
+    --border: #1e293b;
+    --border-strong: #2b3b52;
+    --text: #e2e8f0;
+    --text-strong: #f8fafc;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --cyan: #22d3ee;
+    --indigo: #818cf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+    --radius: 14px;
+    --maxw: 1080px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: var(--mono); }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+
+  /* nav */
+  header.nav {
+    position: sticky; top: 0; z-index: 50;
+    backdrop-filter: blur(12px);
+    background: rgba(11, 18, 32, .82);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--text-strong); font-weight: 700; font-size: 17px; letter-spacing: .01em; }
+  .brand:hover { text-decoration: none; }
+  .brand svg { display: block; }
+  .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; }
+  .nav-links a { color: var(--muted); }
+  .nav-links a:hover { color: var(--text-strong); text-decoration: none; }
+  .nav-links a.cta { color: var(--text-strong); border: 1px solid var(--border-strong); padding: 6px 12px; border-radius: 8px; }
+  @media (max-width: 760px) { .nav-links a:not(.cta) { display: none; } }
+
+  /* hero */
+  .hero {
+    position: relative;
+    padding: 84px 0 72px;
+    overflow: hidden;
+    border-bottom: 1px solid var(--border);
+  }
+  .hero::before {
+    content: "";
+    position: absolute; inset: -20% -10% auto auto; width: 620px; height: 620px;
+    background: radial-gradient(circle at center, rgba(34,211,238,.14), transparent 62%);
+    pointer-events: none;
+  }
+  .hero::after {
+    content: "";
+    position: absolute; inset: auto auto -30% -15%; width: 620px; height: 620px;
+    background: radial-gradient(circle at center, rgba(129,140,248,.13), transparent 62%);
+    pointer-events: none;
+  }
+  .hero .wrap { position: relative; }
+  .hero-grid { display: grid; grid-template-columns: 1.25fr .9fr; gap: 48px; align-items: center; }
+  .hero-grid > *, .arch > *, .step > div { min-width: 0; }
+  @media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; gap: 36px; } }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+  .badge {
+    font-size: 12px; letter-spacing: .02em; color: var(--muted);
+    border: 1px solid var(--border); background: rgba(15, 23, 42, .7);
+    padding: 4px 10px; border-radius: 999px; text-decoration: none;
+  }
+  .badge strong { color: var(--text); font-weight: 600; }
+  h1.title { font-size: clamp(40px, 6vw, 64px); line-height: 1.05; margin: 0 0 16px; color: var(--text-strong); letter-spacing: -.02em; }
+  .tagline { font-size: clamp(17px, 2.2vw, 21px); color: var(--muted); margin: 0 0 10px; max-width: 34em; }
+  .tagline-en { font-size: 14px; color: var(--dim); margin: 0 0 28px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    text-decoration: none; transition: transform .12s ease, background .12s ease;
+  }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn-primary { background: linear-gradient(135deg, #22d3ee, #818cf8); color: #08101d; }
+  .btn-ghost { border: 1px solid var(--border-strong); color: var(--text); background: rgba(15,23,42,.6); }
+  .btn-ghost:hover { background: var(--card-hover); }
+
+  .hero-card {
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(16,26,46,.95), rgba(11,18,32,.95));
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.35);
+  }
+  .hero-card .term-top { display: flex; gap: 6px; margin-bottom: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #334155; }
+  .dot.r { background: #f87171; } .dot.y { background: #fbbf24; } .dot.g { background: #34d399; }
+  .hero-card pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.7; color: #cbd5e1; }
+  .hero-card .c { color: var(--dim); }
+  .hero-card .k { color: var(--cyan); }
+  .hero-card .s { color: var(--green); }
+  .hero-card .p { color: var(--indigo); }
+
+  /* sections */
+  section { padding: 74px 0; border-bottom: 1px solid var(--border); }
+  section:last-of-type { border-bottom: 0; }
+  .kicker { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: clamp(26px, 3.4vw, 34px); color: var(--text-strong); margin: 0 0 12px; letter-spacing: -.01em; }
+  .lead { color: var(--muted); max-width: 52em; margin: 0 0 34px; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    border: 1px solid var(--border); background: var(--card);
+    border-radius: var(--radius); padding: 20px;
+    transition: border-color .15s ease, background .15s ease;
+  }
+  .card:hover { border-color: var(--border-strong); background: var(--card-hover); }
+  .card .ico { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: rgba(34,211,238,.1); color: var(--cyan); margin-bottom: 12px; }
+  .card h3 { font-size: 16px; color: var(--text-strong); margin: 0 0 6px; }
+  .card p { font-size: 14px; color: var(--muted); margin: 0; }
+
+  /* architecture */
+  .arch { display: grid; grid-template-columns: 1.35fr .85fr; gap: 28px; align-items: center; }
+  @media (max-width: 900px) { .arch { grid-template-columns: 1fr; } }
+  .arch-figure { border: 1px solid var(--border); background: var(--card); border-radius: var(--radius); padding: 18px; }
+  .arch-figure svg { width: 100%; height: auto; display: block; }
+  .arch-figure .arch-mobile { display: none; }
+  @media (max-width: 720px) {
+    .arch-figure .arch-desktop { display: none; }
+    .arch-figure .arch-mobile { display: block; }
+  }
+  .arch-points { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .arch-points li { font-size: 14.5px; color: var(--muted); }
+  .arch-points strong { color: var(--text-strong); display: block; font-size: 15px; margin-bottom: 2px; }
+
+  /* code blocks */
+  .code {
+    position: relative; border: 1px solid var(--border); background: #0a1120;
+    border-radius: 12px; overflow: hidden; margin: 0 0 14px;
+  }
+  .code .hd { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--dim); }
+  .code pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.7; color: #cbd5e1; }
+  .copy {
+    background: transparent; border: 1px solid var(--border-strong); color: var(--muted);
+    border-radius: 6px; font-size: 11px; padding: 3px 8px; cursor: pointer; font-family: var(--sans);
+  }
+  .copy:hover { color: var(--text); border-color: var(--cyan); }
+  .copy.done { color: var(--green); border-color: var(--green); }
+
+  /* steps */
+  .steps { display: grid; gap: 26px; }
+  .step { display: grid; grid-template-columns: 34px 1fr; gap: 14px; }
+  .step .n {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: rgba(129,140,248,.14); color: var(--indigo); font-weight: 700; font-size: 14px;
+    border: 1px solid rgba(129,140,248,.35); margin-top: 2px;
+  }
+  .step h3 { margin: 0 0 6px; font-size: 16px; color: var(--text-strong); }
+  .step p { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+  .step .code { margin-bottom: 0; }
+
+  /* table */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 640px; }
+  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--dim); font-weight: 600; font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; background: rgba(15,23,42,.6); }
+  td { color: var(--muted); }
+  td:first-child { color: var(--text); font-weight: 500; }
+  tr.hl td { background: rgba(34,211,238,.05); }
+  tr.hl td:first-child { color: var(--cyan); }
+
+  /* two col */
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  .list-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; background: var(--card); }
+  .list-card h3 { margin: 0 0 10px; font-size: 15px; color: var(--text-strong); }
+  .list-card ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; display: grid; gap: 6px; }
+  .list-card.bad h3 { color: var(--amber); }
+  .list-card.good h3 { color: var(--green); }
+
+  /* footer */
+  footer { padding: 36px 0 48px; color: var(--dim); font-size: 13px; }
+  .foot { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
+  .foot a { color: var(--muted); }
+  .foot a:hover { color: var(--text-strong); }
+  .note { font-size: 13px; color: var(--dim); margin-top: 14px; }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="git-mirror">
+      <svg width="26" height="26" viewBox="0 0 68 68" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="42" height="42" rx="11" stroke="#22d3ee" stroke-width="4"/>
+        <rect x="23" y="23" width="42" height="42" rx="11" stroke="#818cf8" stroke-width="4"/>
+        <path d="M14 14 L32 32" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+      git-mirror
+    </a>
+    <nav class="nav-links">
+      <a href="#features">特性</a>
+      <a href="#architecture">架构</a>
+      <a href="#quickstart">快速开始</a>
+      <a href="#compare">对比</a>
+      <a class="cta" href="https://github.com/Y2ggg/git-mirror" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <!-- HERO -->
+  <div class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="badges">
+          <a class="badge" href="https://github.com/Y2ggg/git-mirror/actions/workflows/lint.yml" target="_blank" rel="noopener"><strong>lint</strong> passing</a>
+          <span class="badge"><strong>MIT</strong> License</span>
+          <span class="badge"><strong>zero</strong> dependencies</span>
+          <span class="badge"><strong>systemd</strong> timer</span>
+        </div>
+        <h1 class="title">git-mirror</h1>
+        <p class="tagline">以 <strong>GitHub</strong> 为唯一写入端，定时把名下仓库镜像到 <strong>Gitee</strong>，并在服务器上保留一份<strong>本地裸仓</strong>作为第三副本。</p>
+        <p class="tagline-en">A self-hosted, pull-based Git mirror daemon — GitHub stays the single write target; a small server mirrors every repository to Gitee and keeps a local bare copy.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#quickstart">快速开始 →</a>
+          <a class="btn btn-ghost" href="https://github.com/Y2ggg/git-mirror" target="_blank" rel="noopener">查看源码</a>
+        </div>
+        <p class="note">约 200 行 Bash + 安装脚本 + systemd 单元；没有编译、没有依赖包、没有数据库。</p>
+      </div>
+
+      <div class="hero-card" aria-label="安装命令示例">
+        <div class="term-top"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+        <pre><span class="c"># 准备两枚令牌（GitHub 只读 / Gitee projects）</span>
+<span class="c"># 然后在服务器上：</span>
+<span class="k">sudo</span> <span class="p">SOURCE_OWNER</span>=<span class="s">&lt;github-user&gt;</span> \
+     <span class="p">TARGET_OWNER</span>=<span class="s">&lt;gitee-user&gt;</span> \
+     <span class="p">SOURCE_TOKEN</span>=<span class="s">&lt;github-token&gt;</span> \
+     <span class="p">TARGET_TOKEN</span>=<span class="s">&lt;gitee-token&gt;</span> \
+     ./install.sh
+
+<span class="c"># 之后由 systemd 每小时自动同步</span>
+systemctl list-timers gitmirror.timer</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <section id="features">
+    <div class="wrap">
+      <p class="kicker">Features</p>
+      <h2>镜像发生在服务端，而不是某台开发机上</h2>
+      <p class="lead">本地双 pushurl 的约定只存在于本机配置；换机器、换工具、在网页直接改文件都会失效。git-mirror 把同步放到服务器上，你只需要向 GitHub 推送。</p>
+
+      <div class="cards">
+        <div class="card">
+          <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9"/><polyline points="21 3 21 9 15 9"/></svg></div>
+          <h3>自动纳新</h3>
+          <p>每小时调用 GitHub API 列出该账号下全部仓库；新建仓库下一轮自动在 Gitee 建仓并同步，无需任何本地操作。</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></div>
+          <h3>完全一致</h3>
+          <p><code>fetch --prune</code> + <code>push --mirror</code>：分支、标签、强制更新全部对齐；GitHub 上删除分支也会同步删除。</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg></div>
+          <h3>本地第三副本</h3>
+          <p>每轮同步都落在服务器裸仓里，可独立恢复；Gitee 与 GitHub 同时故障也还有一份。</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <h3>故障保护</h3>
+          <p>单实例锁、磁盘水位保护、失败重试、日志轮转；失败以非零退出码上报 systemd。</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <h3>可见性对齐</h3>
+          <p>Gitee 创建仓库默认私有，脚本自动 <code>PATCH</code> 并退避重试校验，让公开性跟随 GitHub。</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
+          <h3>可观测、可校验</h3>
+          <p><code>--dry-run</code>、结构化日志、<code>verify.sh</code> 三方 ref 对比；升级与卸载都有明确步骤。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section id="architecture">
+    <div class="wrap">
+      <p class="kicker">Architecture</p>
+      <h2>一条单向流水线：GitHub → 服务器 → Gitee</h2>
+      <p class="lead">主仓唯一写入；服务器只做只读拉取与推送镜像；任何一台开发机都不需要安装或配置同步工具。</p>
+
+      <div class="arch">
+        <div class="arch-figure">
+          <svg class="arch-desktop" viewBox="0 0 920 340" role="img" aria-label="架构图：任意机器推送到 GitHub，服务器每小时拉取并推送到 Gitee 与本地裸仓">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+              </marker>
+              <style>
+                .b { fill: #0f172a; stroke: #1e293b; stroke-width: 2; }
+                .t { fill: #e2e8f0; font: 600 17px -apple-system, "PingFang SC", sans-serif; }
+                .s { fill: #64748b; font: 13px -apple-system, "PingFang SC", sans-serif; }
+                .sm { fill: #94a3b8; font: 13px -apple-system, "PingFang SC", sans-serif; }
+                .ln { stroke: #475569; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+                .bar { stroke-width: 0; }
+              </style>
+            </defs>
+
+            <!-- source -->
+            <rect class="b" x="18" y="128" width="150" height="84" rx="12"/>
+            <rect x="18" y="128" width="5" height="84" rx="2.5" fill="#64748b"/>
+            <text class="t" x="42" y="162">任意机器</text>
+            <text class="s" x="42" y="186">git push / 网页编辑</text>
+            <path class="ln" d="M 176 170 L 208 170"/>
+
+            <!-- github -->
+            <rect class="b" x="216" y="120" width="150" height="100" rx="12"/>
+            <rect x="216" y="120" width="5" height="100" rx="2.5" fill="#22d3ee"/>
+            <text class="t" x="240" y="154">GitHub</text>
+            <text class="s" x="240" y="178">唯一写入端</text>
+            <text class="s" x="240" y="198">主仓</text>
+
+            <!-- timer arrow -->
+            <path class="ln" d="M 372 170 L 404 170"/>
+            <text class="sm" x="374" y="156">每小时</text>
+
+            <!-- server -->
+            <rect class="b" x="412" y="88" width="240" height="164" rx="14"/>
+            <rect x="412" y="88" width="5" height="164" rx="2.5" fill="#818cf8"/>
+            <text class="t" x="438" y="122">git-mirror</text>
+            <text class="s" x="438" y="146">服务器 · systemd timer</text>
+            <text class="sm" x="438" y="178">1  GitHub API 自动发现仓库</text>
+            <text class="sm" x="438" y="200">2  fetch --prune 更新裸仓</text>
+            <text class="sm" x="438" y="222">3  push --mirror 到 Gitee</text>
+
+            <!-- gitee -->
+            <path class="ln" d="M 658 148 L 700 116"/>
+            <rect class="b" x="708" y="82" width="186" height="72" rx="12"/>
+            <rect x="708" y="82" width="5" height="72" rx="2.5" fill="#34d399"/>
+            <text class="t" x="732" y="112">Gitee</text>
+            <text class="s" x="732" y="134">镜像仓库（自动建仓）</text>
+
+            <!-- bare cache -->
+            <path class="ln" d="M 658 196 L 700 218"/>
+            <rect class="b" x="708" y="186" width="186" height="72" rx="12"/>
+            <rect x="708" y="186" width="5" height="72" rx="2.5" fill="#fbbf24"/>
+            <text class="t" x="732" y="216">Bare cache</text>
+            <text class="s" x="732" y="238">本地裸仓 · 第三副本</text>
+
+            <text class="s" x="18" y="322">主仓保持唯一写入点；镜像、校验、副本都在服务端完成。</text>
+          </svg>
+          <svg class="arch-mobile" viewBox="0 0 360 400" role="img" aria-label="架构图：任意机器推送到 GitHub，服务器每小时拉取并推送到 Gitee 与本地裸仓">
+            <defs>
+              <marker id="arrow-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+              </marker>
+              <style>
+                .mb { fill: #0f172a; stroke: #1e293b; stroke-width: 2; }
+                .mt { fill: #e2e8f0; font: 600 15px -apple-system, "PingFang SC", sans-serif; }
+                .ms { fill: #64748b; font: 12px -apple-system, "PingFang SC", sans-serif; }
+                .mln { stroke: #475569; stroke-width: 2.5; fill: none; marker-end: url(#arrow-m); }
+              </style>
+            </defs>
+
+            <rect class="mb" x="100" y="8" width="160" height="52" rx="11"/>
+            <rect x="100" y="8" width="5" height="52" rx="2.5" fill="#64748b"/>
+            <text class="mt" x="122" y="30">任意机器</text>
+            <text class="ms" x="122" y="48">git push / 网页编辑</text>
+            <path class="mln" d="M 180 62 L 180 82"/>
+
+            <rect class="mb" x="100" y="88" width="160" height="56" rx="11"/>
+            <rect x="100" y="88" width="5" height="56" rx="2.5" fill="#22d3ee"/>
+            <text class="mt" x="122" y="110">GitHub</text>
+            <text class="ms" x="122" y="128">唯一写入端 · 主仓</text>
+            <path class="mln" d="M 180 146 L 180 168"/>
+            <text class="ms" x="190" y="162">每小时</text>
+
+            <rect class="mb" x="70" y="176" width="220" height="88" rx="12"/>
+            <rect x="70" y="176" width="5" height="88" rx="2.5" fill="#818cf8"/>
+            <text class="mt" x="94" y="200">git-mirror</text>
+            <text class="ms" x="94" y="220">systemd timer · 服务器</text>
+            <text class="ms" x="94" y="240">fetch --prune → push --mirror</text>
+
+            <path class="mln" d="M 130 266 L 110 292"/>
+            <path class="mln" d="M 230 266 L 250 292"/>
+
+            <rect class="mb" x="18" y="300" width="150" height="64" rx="11"/>
+            <rect x="18" y="300" width="5" height="64" rx="2.5" fill="#fbbf24"/>
+            <text class="mt" x="38" y="322">Bare cache</text>
+            <text class="ms" x="38" y="340">本地裸仓 · 第三副本</text>
+
+            <rect class="mb" x="192" y="300" width="150" height="64" rx="11"/>
+            <rect x="192" y="300" width="5" height="64" rx="2.5" fill="#34d399"/>
+            <text class="mt" x="212" y="322">Gitee</text>
+            <text class="ms" x="212" y="340">镜像仓库 · 自动建仓</text>
+          </svg>
+        </div>
+
+        <ul class="arch-points">
+          <li><strong>自动发现</strong>GitHub API 分页列举 owner 名下仓库；新仓库自动纳入，无需配置清单。</li>
+          <li><strong>本地裸仓即缓存</strong>不必每次全量克隆：增量 fetch 后把全部 ref 推到 Gitee。</li>
+          <li><strong>不依赖开发机</strong>换电脑、换 IDE、网页直接提交，下一轮同步都会对齐。</li>
+          <li><strong>可见性跟随</strong>Gitee 侧公开/私有与 GitHub 保持一致（含创建后的重试校验）。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUICKSTART -->
+  <section id="quickstart">
+    <div class="wrap">
+      <p class="kicker">Quick start</p>
+      <h2>三步，一台 Linux 服务器</h2>
+      <p class="lead">在 Ubuntu 22.04（systemd 249 / git 2.34 / Python 3.10）上验证。需要一枚 GitHub 只读令牌和一枚带 <code>projects</code> 权限的 Gitee 令牌。</p>
+
+      <div class="steps">
+        <div class="step">
+          <span class="n">1</span>
+          <div>
+            <h3>克隆并运行安装脚本</h3>
+            <p>安装脚本会创建 <code>gitmirror</code> 用户、写入令牌（600）、配置 git 凭据，并启用 systemd timer 与日志轮转。</p>
+            <div class="code">
+              <div class="hd"><span>bash</span><button class="copy" data-copy="git clone https://github.com/Y2ggg/git-mirror.git &amp;&amp; cd git-mirror
+sudo SOURCE_OWNER=&lt;github-user&gt; TARGET_OWNER=&lt;gitee-user&gt; \\
+     SOURCE_TOKEN=&lt;github-token&gt; TARGET_TOKEN=&lt;gitee-token&gt; \\
+     ./install.sh">复制</button></div>
+              <pre>git clone https://github.com/Y2ggg/git-mirror.git &amp;&amp; cd git-mirror
+sudo SOURCE_OWNER=&lt;github-user&gt; TARGET_OWNER=&lt;gitee-user&gt; \
+     SOURCE_TOKEN=&lt;github-token&gt; TARGET_TOKEN=&lt;gitee-token&gt; \
+     ./install.sh</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <span class="n">2</span>
+          <div>
+            <h3>确认定时器与首轮同步</h3>
+            <p>安装完成时已跑过首轮；之后每小时自动执行，可随时手动触发。</p>
+            <div class="code">
+              <div class="hd"><span>bash</span><button class="copy" data-copy="systemctl list-timers gitmirror.timer
+systemctl start gitmirror.service
+tail -f /srv/gitmirror/mirror.log">复制</button></div>
+              <pre>systemctl list-timers gitmirror.timer
+systemctl start gitmirror.service
+tail -f /srv/gitmirror/mirror.log</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <span class="n">3</span>
+          <div>
+            <h3>校验三方完全一致</h3>
+            <p><code>verify.sh</code> 逐仓库对比本地裸仓、GitHub 与 Gitee 的 ref 与 SHA；全部一致输出 <code>checked=N ok=N fail=0</code>。</p>
+            <div class="code">
+              <div class="hd"><span>bash</span><button class="copy" data-copy="/srv/gitmirror/verify.sh">复制</button></div>
+              <pre>/srv/gitmirror/verify.sh
+# → checked=21 ok=21 fail=0</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="note">只想看动作不落盘？<code>/srv/gitmirror/mirror.sh --dry-run</code>。配置全部在 <code>/srv/gitmirror/config.env</code>，改动下一轮生效，无需重启服务。</p>
+    </div>
+  </section>
+
+  <!-- COMPARE -->
+  <section id="compare">
+    <div class="wrap">
+      <p class="kicker">Why not…</p>
+      <h2>为什么不用现成方案</h2>
+      <p class="lead">不是否定它们，而是各自少了一块你要的性质：服务端、自动纳新、完全一致、第三副本。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>方案</th><th>触发方式</th><th>一致性</th><th>自动纳新</th><th>主要问题</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>本地双 pushurl</td><td>每次 git push</td><td>完全一致</td><td>❌ 需手工配</td><td>约定只在本机；换机器/工具失效</td></tr>
+            <tr><td>Gitee 官方仓库镜像</td><td>Gitee 定时拉</td><td>完全一致</td><td>❌ 每仓网页手动配</td><td>无 API；新增仓库要补配置</td></tr>
+            <tr><td>GitHub Actions 同步</td><td>云端定时</td><td>完全一致</td><td>需自建发现逻辑</td><td>耗 Actions 分钟；令牌散布 Secrets</td></tr>
+            <tr class="hl"><td>git-mirror</td><td>服务器 systemd 每小时</td><td>完全一致</td><td>✅ API 自动发现</td><td>需要一台低配 Linux 服务器</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- WHAT IT IS -->
+  <section id="scope">
+    <div class="wrap">
+      <p class="kicker">Scope</p>
+      <h2>它是什么，不是什么</h2>
+      <div class="two">
+        <div class="list-card good">
+          <h3>适合</h3>
+          <ul>
+            <li>主仓在 GitHub，希望另一个托管方自动保持完全一致</li>
+            <li>需要"新建仓库自动纳入"，不想维护名单</li>
+            <li>希望服务器上再留一份可独立恢复的裸仓</li>
+            <li>不依赖任何开发机的本地配置</li>
+          </ul>
+        </div>
+        <div class="list-card bad">
+          <h3>不覆盖</h3>
+          <ul>
+            <li>Issues / Releases / Wiki / Actions 产物 / Git-LFS</li>
+            <li>历史快照与时间点恢复（只保留最新状态）</li>
+            <li>仓库权限、成员与分支保护</li>
+            <li>秒级实时同步（默认每小时；可调至 15 分钟）</li>
+          </ul>
+        </div>
+      </div>
+      <p class="note">完整语义、安全说明与故障排查见仓库 <a href="https://github.com/Y2ggg/git-mirror#readme" target="_blank" rel="noopener">README</a>。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <strong style="color:var(--text)">git-mirror</strong> · MIT License · © 2026 WuYang
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/Y2ggg/git-mirror" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://gitee.com/Y2ggg/git-mirror" target="_blank" rel="noopener">Gitee 镜像</a>
+        <a href="https://github.com/Y2ggg/git-mirror/blob/main/README.md" target="_blank" rel="noopener">README</a>
+        <a href="https://github.com/Y2ggg/git-mirror/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('.copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.getAttribute('data-copy') || '';
+      if (!text) return;
+      var done = function () {
+        var old = btn.textContent;
+        btn.textContent = '已复制'; btn.classList.add('done');
+        setTimeout(function () { btn.textContent = old; btn.classList.remove('done'); }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallback(text, done); });
+      } else { fallback(text, done); }
+    });
+  });
+  function fallback(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+</script>
+</body>
+</html>
