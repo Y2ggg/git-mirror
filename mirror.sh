@@ -200,21 +200,26 @@ sync_one() {
   fi
 
   # 3. keep visibility aligned with GitHub
-  #    Gitee ignores private=false on create and may need a moment after creation,
-  #    so retry the PATCH and verify the result.
+  #    Gitee ignores private=false on create and can reject the first PATCHes while the
+  #    new repository is still initializing, so retry with a short backoff and verify.
   local cur
   cur=$(gitee_visibility "$name")
   if [ "$cur" != "$vis" ] && [ "$DRY_RUN" != 1 ]; then
-    local i want
+    local i want code
     want="false"; [ "$vis" = "private" ] && want="true"
-    for i in 1 2 3; do
-      curl -sS --max-time 20 -o /dev/null -X PATCH "$GITEE_API/repos/$TARGET_OWNER/$name" \
-        -d "access_token=$GT_TOKEN" -d "name=$name" -d "private=$want" || true
-      sleep 3
+    for i in 1 2 3 4 5; do
+      code=$(curl -sS --max-time 20 -o "$TMP_DIR/patch.json" -w '%{http_code}' -X PATCH \
+        "$GITEE_API/repos/$TARGET_OWNER/$name" \
+        -d "access_token=$GT_TOKEN" -d "name=$name" -d "private=$want" 2>/dev/null || echo 000)
+      if [ "$code" = "200" ]; then sleep 2; else sleep 5; fi
       cur=$(gitee_visibility "$name")
       [ "$cur" = "$vis" ] && break
     done
-    log "visibility $name -> $vis (now ${cur:-unknown})"
+    if [ "$cur" = "$vis" ]; then
+      log "visibility $name -> $vis"
+    else
+      log "visibility $name -> $vis pending (now ${cur:-unknown}, last HTTP $code); will retry next run"
+    fi
   fi
 
   # 4. mirror all refs
