@@ -10,6 +10,8 @@
 >
 > A self-hosted, pull-based Git mirror daemon: **GitHub** stays the single write target, a small server periodically mirrors every repository to **Gitee** and keeps a local bare copy.
 
+![git-mirror landing page](docs/preview.jpg)
+
 ---
 
 ## 项目定位
@@ -69,6 +71,7 @@ install.sh             一键安装（创建用户、凭据、systemd、logrotat
 config.example.env     配置样例
 systemd/               gitmirror.service / gitmirror.timer
 logrotate/gitmirror    日志轮转规则
+docs/                  GitHub Pages 单页介绍（index.html、og-image、preview）
 ```
 
 ## 环境要求
