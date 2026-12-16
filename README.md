@@ -8,6 +8,18 @@
 
 ---
 
+## 项目定位
+
+这不是一个库，也不是一个常驻服务，而是**一套可部署的运维套件**：约 200 行 Bash 主脚本 + 安装脚本 + systemd timer + logrotate + 校验脚本。把仓库克隆到一台 Linux 服务器上，跑一次 `install.sh`，之后由 systemd 每小时调度即可。没有编译、没有依赖包、没有数据库。
+
+适合的场景：
+
+- 你的代码主仓在 GitHub，希望另一个 Git 托管方**自动**保持完全一致，且不依赖任何开发机的本地配置；
+- 希望服务器上再留一份可独立恢复的裸仓副本；
+- 仓库数量会增长，需要"新建仓库自动纳入"。
+
+不适合：需要镜像 Issues / Releases / Wiki / LFS、需要秒级同步、或源平台不是 GitHub 的场景（见[语义与限制](#语义与限制)）。
+
 ## 为什么不用现成方案
 
 | 方案 | 结论 |
@@ -57,11 +69,13 @@ logrotate/gitmirror    日志轮转规则
 
 ## 环境要求
 
-- Linux + systemd（在 Ubuntu 22.04 验证；需 `git`、`curl`、`python3`、`flock`）
+- Linux + systemd；需 `git`、`curl`、`python3`、`flock`
 - 服务器能访问 `github.com` 和 `gitee.com`（建议境外机器，GitHub 访问更快）
 - 一个 **GitHub 个人访问令牌**（classic，`repo` 只读即可；或 fine-grained 的 Contents: read）
 - 一个 **Gitee 私人令牌**（`projects` 权限）
 - 对应账号的两个 owner 名称
+
+已验证环境：Ubuntu 22.04.5（systemd 249、git 2.34.1、Python 3.10.12）。脚本本身只依赖 bash 3.2+ 和常见 GNU 工具，但 `install.sh` 与 systemd 单元按 Linux 编写。
 
 ## 安装
 
@@ -144,7 +158,30 @@ tail -f /srv/gitmirror/mirror.log           # 日志
 
 **GitHub API 限制**：认证后 5000 次/小时；本脚本每轮只调用 1–2 次（列仓库），即使 5 分钟一轮也远低于限制。
 
-**磁盘**：裸仓约为所有仓库 `.git` 体积之和；本实例 20 个仓库约 132 MB。可随时 `df -h /srv/gitmirror` 查看。
+**磁盘**：裸仓约为所有仓库 `.git` 体积之和；本实例 21 个仓库约 169 MB。可随时 `df -h /srv/gitmirror` 查看。
+
+### 升级
+
+```bash
+cd git-mirror && git pull
+sudo install -m 755 mirror.sh verify.sh /srv/gitmirror/
+sudo chown gitmirror:gitmirror /srv/gitmirror/mirror.sh /srv/gitmirror/verify.sh
+sudo systemctl start gitmirror.service     # 可选：立即验证一次
+```
+
+配置（`/srv/gitmirror/config.env`）与令牌不受影响。
+
+### 卸载
+
+```bash
+sudo systemctl disable --now gitmirror.timer
+sudo rm -f /etc/systemd/system/gitmirror.{service,timer} /etc/logrotate.d/gitmirror
+sudo systemctl daemon-reload
+sudo rm -rf /srv/gitmirror                  # 含裸仓与日志，确认后再删
+sudo userdel -r gitmirror 2>/dev/null || true
+```
+
+远端仓库（GitHub / Gitee）不会被删除；需要清理时手动处理。
 
 ## 语义与限制
 
@@ -154,6 +191,7 @@ tail -f /srv/gitmirror/mirror.log           # 日志
 - **不支持 Git-LFS**（与 Gitee 镜像限制一致）。
 - **无变更也会花 2–3 分钟**：主要耗在 Gitee 网络往返（每个仓库一次 push 握手）；正常。
 - **源平台目前限定 GitHub**（API 与创建逻辑针对 GitHub→Gitee 编写）；换目标平台需要扩展 `TARGET` 相关函数。
+- **非目标**：不做备份版本历史（每次覆盖到最新状态）、不做定时快照、不管理仓库权限 / 成员、不代理 git 流量。
 
 ## 安全说明
 
@@ -180,6 +218,7 @@ tail -f /srv/gitmirror/mirror.log           # 日志
 - [ ] GitLab / Gitea 目标适配
 - [ ] 通知（邮件 / Webhook）
 - [ ] 更丰富的 `--dry-run` 输出与 JSON 报告
+- [ ] Docker 镜像与 Ansible playbook
 
 ## License
 
