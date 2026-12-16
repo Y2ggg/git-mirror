@@ -1,0 +1,14 @@
+[Unit]
+Description=git-mirror: mirror GitHub repositories to Gitee
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gitmirror
+Group=gitmirror
+ExecStart=/srv/gitmirror/mirror.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=1800

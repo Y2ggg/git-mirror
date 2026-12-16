@@ -1,0 +1,8 @@
+/srv/gitmirror/mirror.log {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

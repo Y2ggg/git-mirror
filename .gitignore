@@ -1,0 +1,8 @@
+# 运行时文件（不会进入仓库）
+mirror.log
+config.env
+.github_token
+.gitee_token
+repos/
+*.log
+.DS_Store

@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly git-mirror sync
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=180
+Persistent=true
+Unit=gitmirror.service
+
+[Install]
+WantedBy=timers.target
